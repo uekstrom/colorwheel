@@ -16,6 +16,11 @@
  
 import numpy as np
 from matplotlib.colors import LinearSegmentedColormap
+from matplotlib import pyplot as plt
+try:
+    from scipy.ndimage import map_coordinates
+except ImportError:
+    print("Scipy missing, colorwheel will lack 2d colormap support")
 
 # This is the Colorwheel color map in sRGB float format
 wheel_colors = [[9.65246549e-01, 8.13827873e-01, 3.54995481e-02],
@@ -359,3 +364,177 @@ splash_colors = [[3.24399938e-01, 3.83007804e-01, 7.06763691e-01],
 
 splash = LinearSegmentedColormap.from_list("Splash", splash_colors)
 
+def create_triwheel():
+    palette = {'yellow':0.0, 'orange':0.18, 'red':0.26, 'purple':0.4, 
+            'blue':0.6, 'turquoise':0.7, 'green':0.83}
+    # Re-balance the colormap to make the primaries sit exactly at triangle corners
+    tri_colors = np.vstack([wheel(np.linspace(palette['yellow'],palette['red'],100,endpoint=False))[:,:3],
+                           wheel(np.linspace(palette['red'],palette['blue'],100,endpoint=False))[:,:3],
+                           wheel(np.linspace(palette['blue'],1,100))[:,:3]])
+    return LinearSegmentedColormap.from_list("Triwheel", tri_colors)
+
+triwheel = create_triwheel()
+
+def lame_symmetric(U, V, m, n, r=1/np.sqrt(12)):
+    """Return the symmetric eigenstates of the laplacian on the equilateral triangle.
+    U and V are barycentric coordinates of the two first corners. W = 1-U-V. 
+    m=n=1 is the fundamental mode.
+    """
+    l = -m -n
+    C = 2*np.pi/(9*r)
+    # from barycentric to Lame's coordinates
+    u = r - 3*r*U
+    v = r - 3*r*V
+    w = r - 3*r*(1-U-V)
+    return 0.5*(np.sin(C*(l*u + m*v + n*w + 3*l*r)) + np.sin(C*(n*u + m*v + l*w + 3*n*r)) +
+                np.sin(C*(m*u + n*v + l*w + 3*l*r)) + np.sin(C*(m*u + l*v + n*w + 3*m*r)) +
+                np.sin(C*(n*u + l*v + m*w + 3*l*r)) + np.sin(C*(l*u + n*v + m*w + 3*l*r)))
+    
+def barycentric_to_cartesian(U,V):
+    corners = np.array([[np.cos(i*np.pi*2/3), np.sin(i*np.pi*2/3)] for i in range(3)])
+    X = corners[0,0]*U + corners[1,0]*V + corners[2,0]*(1-U-V)
+    Y = corners[0,1]*U + corners[1,1]*V + corners[2,1]*(1-U-V)
+    return X,Y
+
+def create_trimap(size, cmap, twoway_side=None, alpha_gamma=1):
+    """Return a triangular colormap in a square rgba array of size*size.
+    If called with twoway_side = 0,1 or 2 a subset of the full triangular
+    colormap is created.
+    """
+    # Set up valid barycentric coordinates for target colormap image.
+    U0,V0 = np.meshgrid(np.linspace(0,1,size),np.linspace(0,1,size))
+    W = 1-U0-V0
+    U = np.where(W>=0,U0,1-V0)
+    V = np.where(W>=0,V0,1-U0)
+    W = 1 - U - V
+    if twoway_side is None:
+        bump = np.maximum(0,lame_symmetric(U,V,1,1)/lame_symmetric(1/3,1/3,1,1))
+
+        X,Y = barycentric_to_cartesian(U,V)
+        Ang = (np.pi + np.atan2(Y,X))/(2*np.pi)
+        Trimap = cmap(np.mod(Ang+1/6,1))
+        Trimap[:,:,3]=np.clip(1-bump,0,1)**alpha_gamma
+    elif twoway_side == 0:
+        S = U+V
+        S[S<=0] = 1e-16
+        U /= S
+        Trimap = cmap(1-U/3)
+        # a factor of two in the exponent is here to roughly match the triangular bump function
+        Trimap[...,3] = np.clip(1-W,0,1)**(alpha_gamma*2)
+    elif twoway_side == 1:
+        S = V+W
+        S[S<=0] = 1e-16
+        V /= S
+        Trimap = cmap(1/3-V/3)
+        Trimap[...,3] = np.clip(1-U,0,1)**(alpha_gamma*2)
+    elif twoway_side == 2:
+        S = U+W
+        S[S<=0] = 1e-16
+        W /= S
+        Trimap = cmap(2/3-W/3)
+        Trimap[...,3] = np.clip(1-V,0,1)**(alpha_gamma*2)
+    else:
+        raise RuntimeError(f"twoway_side must be one of 0, 1, 2, None. Got {twoway_side=}")
+    return Trimap
+
+def cmap2d_apply(img, U, V, center=[0.5, 0.5, 0.5]):
+    """Apply the colormap in img to U and V values (0 <= U <= 1, 0 <= V <= 1)
+    If center is not None blend the result with the center rgb value and
+    return an rgb array, else
+    return an rgba array.
+    """
+    xy = np.stack([U.ravel()*img.shape[0], V.ravel()*img.shape[1]])
+    out = np.array([map_coordinates(img[:,:,i], xy, order=1, prefilter=False, mode='nearest') for i in range(4)])
+    rgba = np.reshape(out.T,U.shape+(4,))
+    if center is not None:
+        rgb = rgba[...,:-1]
+        for i in range(3):
+            rgb[...,i] = rgba[...,i]*rgba[...,3] + (1-rgba[...,3])*center[i]
+        return rgb
+    else:
+        return rgba
+    
+def cmap2d(U:np.array, V:np.array, cmap:str = 'redyellowblue', center=[0.5, 0.5, 0.5], _img_cache={}):
+    """
+    Apply a 2d colormap to U,V (numpy arrays of the same shape) and return the
+    result as a rgb or rgba (if center=None) image suitable of plt.imshow.
+    It is assume that 0 <= U, V <= 1, U+V <= 1. Values outside the range are mapped to
+    random colors. Use np.nan as mask values if necessary.
+    """
+    size = 128
+    if cmap not in _img_cache:
+        if cmap == 'yellowredblue':
+            _img_cache['yellowredblue'] = create_trimap(size, triwheel)
+        elif cmap == 'yellowgrayblue':
+            _img_cache['yellowgrayblue'] = create_trimap(size, triwheel, twoway_side=0)
+        elif cmap == 'yellowredgray':
+            _img_cache['yellowredgray'] = create_trimap(size, triwheel, twoway_side=1)
+        elif cmap == 'grayredblue':
+            _img_cache['grayredblue'] = create_trimap(size, triwheel, twoway_side=2)
+        else:
+            raise RuntimeError(f"""cmap must be one of 'redyellowblue', grayyellowblue', 'redyellowgray',
+            or 'redgrayblue'. Got '{cmap}'.""")
+    return cmap2d_apply(_img_cache[cmap], U, V, center=center)
+
+def triangle_UV(size):
+    """Return barycentric U and V values for an equilateral triangle,
+    suitable for plotting colormaps over the triangle."""
+    t = np.linspace(0,1,size)
+    X,Y = np.meshgrid(t,t)
+    # Barycentric equation is
+    # p1*U + p2*V + p3*W = [X,Y]^T, U+V+W=1
+    P = np.array([[0,0,1],
+                  [1,0,1],
+                 [np.cos(np.pi*1/3), np.sin(np.pi*1/3),1]]).T
+    Pinv = np.linalg.inv(P)             
+    UVW = np.dot(Pinv, (np.vstack([X.ravel(),Y.ravel(),np.ones_like(X.ravel())])))
+    U = UVW[0,:].reshape(X.shape)
+    V = UVW[1,:].reshape(X.shape)
+    invalid = np.logical_or(np.logical_or(U<0,V<0), U+V>1)
+    U[invalid] = np.nan
+    V[invalid] = np.nan
+    return U,V
+
+def demo(do_show=True):
+    """Use matplotlib to show a demo of all colormaps in the package"""
+    plt.figure(figsize=(12,8))
+    #plt.style.use('dark_background')
+    plt.suptitle('Colormaps from github.com/uekstrom/colorwheel')
+    t = np.linspace(-1,1,512)
+    X, Y = np.meshgrid(t,t)
+    Ang = (np.atan2(Y, X) + np.pi)/(2*np.pi)
+    
+    ax = plt.subplot(2,4,1)
+    rgba= wheel(Ang)
+    disc_mask = 1.0*(np.logical_and(X**2+Y**2<=1, X**2+Y**2>=0.1))
+    plt.imshow(rgba, alpha=disc_mask)
+    ax.set_axis_off()
+    plt.title('wheel (cyclic)')
+    
+    ax = plt.subplot(2,4,2)
+    mask = 1.0*(np.abs(Y) <= 0.3)
+    rgba= floyd((1+X)/2)
+    plt.imshow(rgba,alpha=mask)
+    ax.set_axis_off()
+    plt.title('floyd (linear)')
+    
+    ax = plt.subplot(2,4,3)
+    rgba= splash((1+X)/2)
+    plt.imshow(rgba,alpha=mask)
+    ax.set_axis_off()
+    plt.title('splash (divergent)')
+    
+    U, V = triangle_UV(256)
+    center=[0.55, 0.55, 0.55]
+    cmaps = ['yellowredblue', 'grayredblue', 'yellowgrayblue', 'yellowredgray']
+    for i in range(4):
+        ax = plt.subplot(2,4,5+i)
+        rgba = cmap2d(U, V, cmaps[i], center=center)
+        ax.set_axis_off()
+        plt.title(cmaps[i] + ' (2d)')
+        ax.imshow(rgba)
+    
+    plt.tight_layout()
+    if do_show:
+        plt.show()
+        
