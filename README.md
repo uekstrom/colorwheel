@@ -1,5 +1,5 @@
 # A Color Map for the Color Wheel
-<img src="overview.png" width="300">
+<img src="overview.png" width="600">
 Figure: The colormaps in the colorwheel package.
 This repository contains a cyclic color map, "Wheel", for the color
 wheel.  It is suitable for color-mapping angles. The simple "HSV"
