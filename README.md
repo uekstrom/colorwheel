@@ -35,7 +35,7 @@ Oklab colorspace, applying cyclic smoothing of chroma and luma and
 then repeating the re-parameterization for perceptual uniformity. By
 visual inspection is was decided that 32 color points followed by
 interpolation in sRGB is enough to give good final results. The color
-map data can be found in colormap.py in this repo.
+map data can be found in colorwheel.py in this repo.
  
 A happy by-product of the procedure was that the final color map
 strongly resembled Goethes 1810 color wheel (see figure). It's even
@@ -43,7 +43,7 @@ possible that the differences in purples is due to aging of Goethes
 illustration. A discrete version of the colormap using seven colors
 give gives particularly nice and, for most people and in most
 languages, unambigously named colors: red, orange, yellow, green,
-teal, blue and purple.
+cyan, blue and purple.
 
 <img src="wheel7.png" width="200">
 Figure: Seven uniformly spaces samples from "Wheel".
