@@ -3,13 +3,25 @@
 Figure: The colormaps in the colorwheel package.
 This repository contains a cyclic color map, "Wheel", for the color
 wheel.  It is suitable for color-mapping angles. The simple "HSV"
-color wheel is shown for reference, and also shows several issues that
-the new color map is designed to correct. It also contain two
+color wheel is shown below for reference, and it also shows several issues that
+the new color map is designed to correct. This package also contains two
 "unrolled" colormaps, "Floyd" and "Splash" derived from Wheel. In
 addition it contains functions to apply 2D variants of the Wheel
 colormap to the equilateral triangle (mixtures of three classes).
 
-<img src="colorwheels.png" width="200">  
+## Attribution
+The colormaps are released under the CC BY 4.0 license, please include a link
+to this repo if you use them in a setting where this is appropriate.
+
+## How to use
+Download the colorwheel.py file and use the `wheel`, `floyd` or `splash`
+Matplotlib colormaps from the module. Use the cmap2d function (see below)
+to use the 2D colormaps. You can point your coding agent directly at this
+repo and it will figure things out for you.
+
+## Development Approach
+
+<img src="colorwheels.png" width="400">  
 Figure: The basic "HSV" colormap, Goethes 1810 color wheel, the "Wheel" color map and a six uniform samples from "Wheel".  
 
 The colormap was developed with the following goals:
