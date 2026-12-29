@@ -1,4 +1,4 @@
-# A Color Map for the Color Wheel
+# A Color Map for the Color Wheel and Three-Way Mixtures
 <img src="overview.png" width="600">
 Figure: The colormaps in the colorwheel package.
 This repository contains a cyclic color map, "Wheel", for the color
